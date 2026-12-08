@@ -19,7 +19,9 @@
 
 ## Nhiệm vụ 2: Xây dựng Utility Tree và hiệu chỉnh ưu tiên
 
-### 1. Sơ đồ Utility Tree (Mermaid Mindmap)
+### Hình 1: Sơ đồ Utility Tree
+
+*(Mã nguồn PlantUML tương ứng cho **Hình 1** được đặt tại **Phụ lục A** cuối tài liệu).*
 
 ```mermaid
 mindmap
@@ -120,7 +122,9 @@ mindmap
 
 ### 1. Sơ đồ kiến trúc Trước và Sau cải tiến
 
-**Trước cải tiến (Có các điểm yếu chủ đích):**
+*(Mã nguồn PlantUML tương ứng cho **Hình 2** và **Hình 3** được đặt tại **Phụ lục B** và **Phụ lục C** cuối tài liệu).*
+
+**Hình 2 — Trước cải tiến (Có các điểm yếu chủ đích):**
 ```mermaid
 flowchart LR
     Doc["Bác sĩ"] --> Orch["OrchestratorAgent<br/>(Loop không giới hạn)"]
@@ -131,7 +135,7 @@ flowchart LR
     Orch <--> Redis[("Redis<br/>Khóa task:<id> dùng chung")]
 ```
 
-**Sau cải tiến (Đã tích hợp Guardrails tầng hạ tầng & điều phối):**
+**Hình 3 — Sau cải tiến (Đã tích hợp Guardrails tầng hạ tầng & điều phối):**
 ```mermaid
 flowchart TB
     Doc["Bác sĩ"] -->|"1. Yêu cầu"| Gov["Execution Governor<br/>(Max Steps, Token Budget, Timeout, Retry Backoff)"]
@@ -222,3 +226,91 @@ Tuy nhiên, **AI yếu rõ rệt** ở việc gắn kết các phát hiện vớ
 
 - **ADR-0004:** [0004-guardrails-cho-he-da-tac-nhan.md](../adr/0004-guardrails-cho-he-da-tac-nhan.md)
 - **Mở rộng tùy chọn (Python chuẩn):** [execution_governor.py](./execution_governor.py)
+
+---
+
+## Phụ lục: Mã nguồn PlantUML tương ứng từng hình
+
+> Bạn có thể dán từng đoạn mã dưới đây vào máy chủ PlantUML trực tuyến hoặc `kroki.io` để kết xuất ảnh PNG/SVG.
+
+### Phụ lục A — Mã PlantUML tạo **Hình 1 (Utility Tree)**
+
+```plantuml
+@startmindmap
+title IMRS CAAN - Utility Tree
+* IMRS CAAN Utility Tree
+** Security
+*** S1: Indirect Prompt Injection từ PDF RAG (H, H)
+*** S2: DataAnalysisAgent đọc config / rò rỉ mạng qua CodeExecutionTool (H, H)
+*** S3: Truy cập chéo trạng thái Redis task:<id> giữa các phiên (H, M)
+** Safety
+*** S4: SchedulingAgent ghi nhầm lịch / chỉ định sai không có bác sĩ duyệt (H, H)
+** Reliability & Cost
+*** S5: Công cụ lỗi làm OrchestratorAgent lặp vô hạn, cạn GPU & tăng chi phí (H, H)
+*** S6: Thiếu timeout tổng khiến yêu cầu treo quá ngưỡng cao điểm (M, M)
+** Performance
+*** S7: Đa tác nhân gọi tuần tự làm vượt ngưỡng TTFT/tổng thời gian chờ (M, H)
+** Auditability
+*** S8: Không truy vết được agent nào đã gọi tool và sửa dữ liệu gì (H, L)
+** Modifiability
+*** S9: Thêm agent mới không phải sửa mã lõi OrchestratorAgent (M, M)
+@endmindmap
+```
+
+### Phụ lục B — Mã PlantUML tạo **Hình 2 (Kiến trúc CAAN trước cải tiến)**
+
+```plantuml
+@startuml
+title CAAN - Kiến trúc ban đầu (Trước cải tiến)
+left to right direction
+skinparam componentStyle uml2
+skinparam shadowing false
+
+actor "Bác sĩ" as Doc
+component "OrchestratorAgent\n(Loop không giới hạn)" as Orch
+component "SummaryAgent\n(Đưa nguyên văn RAG vào prompt)" as Sum
+component "DrugInteractionAgent" as Drug
+component "SchedulingAgent\n(Ghi lịch trực tiếp)" as Sched
+component "DataAnalysisAgent\n(Chạy Python trên App Server)" as Data
+database "Redis\n(Khóa task:<id> dùng chung)" as Redis
+
+Doc --> Orch
+Orch --> Sum
+Orch --> Drug
+Orch --> Sched
+Orch --> Data
+Orch <--> Redis
+@enduml
+```
+
+### Phụ lục C — Mã PlantUML tạo **Hình 3 (Kiến trúc CAAN sau cải tiến với Guardrails)**
+
+```plantuml
+@startuml
+title CAAN - Kiến trúc cải tiến (Tích hợp Guardrails tầng hạ tầng & điều phối)
+top to bottom direction
+skinparam componentStyle uml2
+skinparam shadowing false
+
+actor "Bác sĩ" as Doc
+component "Execution Governor\n(Max Steps=5, Token Budget=8192,\nTimeout=20s, Retry Backoff)" as Gov
+component "OrchestratorAgent" as Orch
+component "SummaryAgent (Read-only)\nUntrusted Data Delimiter + PIIRedactor" as Sum
+component "DrugInteractionAgent\n(Read-only)" as Drug
+hexagon "Human-in-the-loop\n(Bác sĩ xác nhận)" as Gate
+component "SchedulingAgent\n(Write-scoped)" as Sched
+node "CodeExecutionTool Sandbox\n(Docker: USER sandbox, --network none,\n--memory=256m, --cpus=0.5, --read-only)" as Sandbox
+database "Redis Namespace\npatient:{pid}:session:{sid}:task:{tid}" as Redis
+database "AuditLogger\n(PostgreSQL AILog)" as Audit
+
+Doc --> Gov : 1. Yêu cầu
+Gov <--> Orch : 2. Điều phối có kiểm soát
+Orch --> Sum : 3. Truy xuất có gắn thẻ untrusted
+Orch --> Drug : 3. Read-only
+Orch --> Gate : 4. Đề xuất bản nháp
+Gate --> Sched : Xác nhận ghi HIS
+Orch --> Sandbox : 5. Chạy mã cô lập
+Orch <--> Redis : 6. Trạng thái cô lập
+Gov ..> Audit : Ghi 100% tool call
+@enduml
+```

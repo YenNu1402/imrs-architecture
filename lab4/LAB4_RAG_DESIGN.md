@@ -91,9 +91,11 @@ Sau khi cung cấp `context-pack.md` (tổng hợp từ Lab 1–3) cho AI, nhóm
 
 ---
 
-## Nhiệm vụ 3: Sơ đồ kiến trúc RAG (Mermaid) và rà soát lỗi AI
+## Nhiệm vụ 3: Sơ đồ kiến trúc RAG và rà soát lỗi AI
 
-### 1. Sơ đồ luồng kiến trúc phân hệ RAG (Ingestion & Query)
+*(Các sơ đồ dưới đây hiển thị trực tiếp bằng Mermaid; mã nguồn PlantUML tương ứng cho từng hình được đặt tại phần **Phụ lục** cuối tài liệu).*
+
+### Hình 1: Sơ đồ luồng kiến trúc phân hệ RAG (Ingestion & Query)
 
 ```mermaid
 flowchart LR
@@ -121,7 +123,7 @@ flowchart LR
     end
 ```
 
-### 2. Sơ đồ tuần tự kịch bản truy vấn có lọc quyền và trích dẫn
+### Hình 2: Sơ đồ tuần tự kịch bản truy vấn có lọc quyền và trích dẫn
 
 ```mermaid
 sequenceDiagram
@@ -186,3 +188,116 @@ sequenceDiagram
 - **ADR-0001:** [0001-chon-vector-store.md](../adr/0001-chon-vector-store.md) — Chọn `Qdrant` tự triển khai nội bộ.
 - **ADR-0002:** [0002-co-che-phan-quyen-truy-xuat.md](../adr/0002-co-che-phan-quyen-truy-xuat.md) — Chọn cơ chế `Pre-filter` theo `allowed_role` xác thực qua `AccessPolicy` phía server.
 - **Mở rộng tùy chọn (PoC Python chuẩn):** [rag_poc.py](./rag_poc.py) — Mô phỏng Rule-Based Embedder 5 chiều chuẩn hóa L2, tính Cosine Similarity và lọc `allowed_role` trên 5 tài liệu mẫu với 3 câu hỏi thử nghiệm.
+
+---
+
+## Phụ lục: Mã nguồn PlantUML tương ứng từng hình
+
+> Bạn có thể dán từng đoạn mã dưới đây vào máy chủ PlantUML trực tuyến hoặc `kroki.io` để kết xuất ảnh PNG/SVG.
+
+### Phụ lục A — Mã PlantUML tạo **Hình 1 (Sơ đồ luồng kiến trúc phân hệ RAG)**
+
+```plantuml
+@startuml
+title IMRS - Kiến trúc phân hệ RAG (Ingestion & Query)
+left to right direction
+skinparam componentStyle uml2
+skinparam shadowing false
+
+package "Luồng nạp tri thức (Ingestion Pipeline)" {
+  file "Tài liệu PDF phác đồ\n(Nội bộ)" as PDF
+  component "RecordParser" as Parser
+  component "Chunker" as Chunker
+  component "EmbeddingService" as Emb1
+  component "VectorDBConnector" as VConn1
+  database "Qdrant\n(VectorStore + Payload Index)" as Qdrant
+}
+
+package "Luồng truy vấn (Query Pipeline)" {
+  actor "Bác sĩ / Bệnh nhân" as User
+  component "AccessPolicy\n(Server-side AuthZ)" as AP
+  component "QueryOrchestrator" as Orch
+  database "ResponseCache\n(Redis)" as Cache
+  component "EmbeddingService" as Emb2
+  component "VectorDBConnector" as VConn2
+  component "PIIRedactor" as PII
+  component "PromptBuilder" as PB
+  component "LLM nội bộ\n(RTX 4090)" as LLM
+  database "AuditLogger\n(PostgreSQL AILog)" as Audit
+}
+
+PDF --> Parser : Đọc tệp nội bộ
+Parser --> Chunker : Văn bản sạch
+Chunker --> Emb1 : Các đoạn + metadata
+Emb1 --> VConn1 : gRPC: Vector + allowed_role
+VConn1 --> Qdrant : gRPC/HTTP: Upsert
+
+User --> AP : HTTPS/REST + Auth Token
+AP --> Orch : Vai trò đã xác thực
+Orch <--> Cache : Kiểm tra cache
+Orch --> Emb2 : gRPC: Câu hỏi
+Emb2 --> Orch : Vector câu hỏi
+Orch --> VConn2 : gRPC: top-k + Pre-filter allowed_role
+VConn2 <--> Qdrant : gRPC/HTTP: Filtered HNSW Search
+Orch --> PII : Ngữ cảnh thô
+PII --> PB : Ngữ cảnh đã ẩn danh PII
+PB --> LLM : HTTP/REST (LAN): Prompt
+LLM --> Orch : HTTP/REST: Câu trả lời + trích dẫn
+Orch ..> Audit : Ghi log bất đồng bộ
+@enduml
+```
+
+### Phụ lục B — Mã PlantUML tạo **Hình 2 (Sơ đồ tuần tự truy vấn RAG có lọc quyền)**
+
+```plantuml
+@startuml
+title IMRS - Sequence Diagram truy vấn RAG có lọc quyền & trích dẫn
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+actor "Bác sĩ" as Doc
+control "AccessPolicy\n(Server)" as AP
+control "QueryOrchestrator" as Q
+database "ResponseCache" as RC
+participant "EmbeddingService" as Emb
+database "VectorDBConnector\n(Qdrant)" as VDB
+control "PIIRedactor" as PII
+control "PromptBuilder" as PB
+participant "LLM nội bộ" as LLM
+database "AuditLogger" as Audit
+
+Doc -> AP : HTTPS/REST: Gửi câu hỏi + JWT Token
+AP -> AP : Xác thực token, trích xuất role = "doctor"
+AP -> Q : Chuyển câu hỏi + verified_role
+activate Q
+
+Q -> RC : Kiểm tra cache (hash câu hỏi + verified_role)
+alt Cache Hit
+  RC --> Q : Trả về câu trả lời đã lưu kèm trích dẫn
+  Q --> Audit : Ghi log truy vấn (cache_hit=true)
+  Q --> Doc : Trả về câu trả lời có trích dẫn
+else Cache Miss
+  Q -> Emb : gRPC: Tạo vector nhúng cho câu hỏi
+  Emb --> Q : Trả về query_vector
+  Q -> VDB : gRPC: Search(query_vector, top_k=5, filter={allowed_role: "doctor"})
+  VDB --> Q : Trả về danh sách đoạn phù hợp
+
+  alt Không tìm thấy tài liệu phù hợp
+    Q --> Audit : Ghi log truy vấn (status=NO_DOCUMENT_FOUND)
+    Q --> Doc : Thông báo "Không tìm thấy phác đồ liên quan"
+  else Tìm thấy tài liệu phù hợp
+    Q -> PII : Ẩn danh PII trong câu hỏi & đoạn trích
+    PII --> Q : Ngữ cảnh sạch
+    Q -> PB : Ghép ngữ cảnh + yêu cầu trích dẫn nguồn
+    PB --> Q : Prompt hoàn chỉnh
+    Q -> LLM : HTTP/REST: Sinh câu trả lời (stream TTFT)
+    LLM --> Q : Phản hồi kèm trích dẫn [doc_id, section]
+    Q -> RC : Lưu kết quả vào cache theo role
+    Q --> Audit : Ghi log truy vấn (doc_ids, latency, role)
+    Q --> Doc : Stream câu trả lời có trích dẫn nguồn
+  end
+end
+deactivate Q
+@enduml
+```

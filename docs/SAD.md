@@ -77,7 +77,9 @@ IMRS hỗ trợ hai nhóm người dùng chính (**Bác sĩ** và **Bệnh nhân
 
 ## 3. Context and Scope
 
-Hệ thống IMRS tương tác với **Bác sĩ**, **Bệnh nhân** và **Hệ thống HIS Bệnh viện** hoàn toàn trong mạng nội bộ.
+Hệ thống IMRS tương tác với **Bác sĩ**, **Bệnh nhân** và **Hệ thống HIS Bệnh viện** hoàn toàn trong mạng nội bộ *(xem **Hình 1**; mã PlantUML tương ứng tại **Phụ lục A**)*.
+
+**Hình 1: Sơ đồ ngữ cảnh và phạm vi hệ thống IMRS**
 
 ```mermaid
 flowchart LR
@@ -144,7 +146,9 @@ Kế thừa sơ đồ triển khai của Lab 3, toàn bộ hệ thống nằm tr
 
 ### 8.2 Khung nhìn vận hành LLMOps (Lab 7)
 
-#### Vòng đời vận hành LLMOps khép kín
+#### Hình 2: Vòng đời vận hành LLMOps khép kín
+
+*(Mã nguồn PlantUML tương ứng cho **Hình 2** được đặt tại **Phụ lục B** cuối tài liệu).*
 
 ```mermaid
 flowchart LR
@@ -229,3 +233,58 @@ Tổng hợp từ 3 ASR cốt lõi của Lab 1 (`QA01`, `QA02`, `QA03`) và 8 k�
 | **Execution Governor** | Thành phần điều phối xác định giới hạn số bước lặp, ngân sách token và timeout của agent. |
 | **PII** | *Personally Identifiable Information* — Thông tin định danh cá nhân bệnh nhân cần bảo vệ theo `TC02`/`BC03`. |
 | **Data Drift** | Sự thay đổi phân phối dữ liệu đầu vào thực tế so với tập tham chiếu, phát hiện bằng kiểm định K-S. |
+
+---
+
+## Phụ lục: Mã nguồn PlantUML tương ứng từng hình
+
+> Bạn có thể dán từng đoạn mã dưới đây vào máy chủ PlantUML trực tuyến hoặc `kroki.io` để kết xuất ảnh PNG/SVG.
+
+### Phụ lục A — Mã PlantUML tạo **Hình 1 (Context & Scope)**
+
+```plantuml
+@startuml
+title IMRS - Context and Scope
+left to right direction
+skinparam shadowing false
+
+actor "Bác sĩ" as Doc
+actor "Bệnh nhân" as Pat
+rectangle "Hệ thống IMRS\n(Mạng nội bộ bệnh viện)" as IMRS
+rectangle "Hệ thống HIS Bệnh viện" as HIS
+
+Doc --> IMRS : HTTPS (LAN): Tải bệnh án,\nhỏi phác đồ, duyệt lịch
+Pat --> IMRS : HTTPS (LAN): Tra cứu hướng dẫn
+IMRS <--> HIS : HL7/REST (LAN): Đồng bộ\nlịch khám & hồ sơ
+@enduml
+```
+
+### Phụ lục B — Mã PlantUML tạo **Hình 2 (Vòng đời vận hành LLMOps khép kín)**
+
+```plantuml
+@startuml
+title IMRS - Vòng đời vận hành LLMOps khép kín
+left to right direction
+skinparam shadowing false
+
+rectangle "Thay đổi mô hình /\nprompt / chỉ mục RAG" as A
+rectangle "Đăng ký phiên bản\nMLflow Model Registry & Git Prompt" as B
+rectangle "Đánh giá offline\nBộ câu hỏi chuẩn (Golden Set)" as C
+rectangle "Triển khai dần (Canary)\n10% lưu lượng nội bộ" as D
+rectangle "Giám sát runtime\nTTFT, p95, fallback rate,\nphản hồi bác sĩ" as E
+database "AuditLogger / AILog" as AL
+diamond "Phát hiện Data Drift\nhoặc suy giảm chất lượng?" as F
+rectangle "Rollback Registry\n& Thông báo" as RB
+
+A --> B
+B --> C
+C --> D : Đạt ngưỡng &\nNgười phê duyệt ký
+C --> A : Không đạt ngưỡng
+D --> E
+E --> AL : Ghi Audit Log
+E --> F
+F --> RB : Có -> Rollback tức thì
+RB --> A
+F --> E : Không
+@enduml
+```
