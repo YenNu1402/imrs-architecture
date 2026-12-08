@@ -171,50 +171,56 @@ sequenceDiagram
     Router-->>Doc: Hiển thị câu trả lời đầy đủ
 ```
 
-### 2. Deployment View (Triển khai mạng nội bộ bệnh viện)
+### 2. Deployment View (Triển khai mạng nội bộ bệnh viện — kế thừa và mở rộng từ Lab 3)
 
 ```mermaid
 flowchart TB
-    subgraph Intranet["Vùng Mạng Nội Bộ Bệnh Viện (Hospital Intranet — Không có đường ra Internet cho dữ liệu)"]
+    Internet(("INTERNET<br/>(Cấm gửi dữ liệu y tế ra ngoài)"))
+    subgraph Intranet["MẠNG NỘI BỘ BỆNH VIỆN (PII không rời khỏi vùng này)"]
         direction TB
-        subgraph ClientZone["Máy trạm Bác sĩ / Bệnh nhân"]
-            Browser["Trình duyệt Web (HTTPS)"]
+        FW["Firewall<br/>(egress deny-all)"]
+        subgraph WS["Máy trạm bác sĩ (PC trong bệnh viện)"]
+            Browser["Web Browser (Webclient)"]
         end
 
-        subgraph AppNode["App Server (CPU Node)"]
-            Nginx["API Gateway (Nginx / TLS)"]
-            Backend["IMRS Backend (FastAPI)<br/>AccessPolicy, PIIRedactor, QueryOrchestrator"]
-            Gateway["LLM Serving Gateway<br/>BatchScheduler, CircuitBreaker"]
+        subgraph AppSrv["Application Server (Linux)"]
+            Nginx["API Gateway (Reverse Proxy)"]
+            Backend["IMRS Backend (Python / FastAPI)<br/>WebUIController, SpeechInterface, QueryOrchestrator,<br/>RecordParser, AccessPolicy, PIIRedactor,<br/>RelationalDBConnector, VectorDBConnector"]
+            Gateway["LLM Serving Gateway<br/>RequestRouter, RateLimiter, ResponseCache,<br/>BatchScheduler, CircuitBreaker, MetricsExporter"]
             Fallback["Fallback LLM Worker (CPU)"]
-            MQ["MessageQueue (RabbitMQ)"]
+            MQ["Message Queue (RabbitMQ)"]
         end
 
-        subgraph GPUNode["GPU Server (1x NVIDIA RTX 4090 - 24GB VRAM)"]
-            Primary["Primary LLM Worker (vLLM)"]
-            Embed["EmbeddingService (Local Multilingual Model)"]
+        subgraph GPUSrv["GPU Server (1 × NVIDIA RTX 4090 – 24GB VRAM)"]
+            Primary["Primary LLM Worker (mô hình chính)"]
+            STTWorker["TranscriptionWorker (Python + Whisper STT)"]
+            Embed["Embedding Service (mô hình mã nguồn mở)"]
         end
 
-        subgraph DBNode["Database Server (Storage Node)"]
-            PG[("PostgreSQL<br/>Patient, MedicalRecord, AILog")]
-            Qdrant[("Qdrant Vector DB<br/>5.000 PDF + Payload Index")]
-            Redis[("Redis<br/>ResponseCache")]
+        subgraph DBSrv["Database Server"]
+            PG[("PostgreSQL (:5432)<br/>Patient, MedicalRecord, AILog")]
+            Qdrant[("Qdrant Vector DB (:6333-6334)<br/>5.000 PDF + Payload Index")]
+            Redis[("Redis (:6379)<br/>ResponseCache")]
         end
     end
 
-    Browser -->|"HTTPS (LAN)"| Nginx
-    Nginx -->|"HTTP/REST"| Backend
-    Backend -->|"HTTP/REST"| Gateway
-    Backend -->|"gRPC (LAN)"| Embed
-    Backend -->|"gRPC (LAN)"| Qdrant
-    Backend -->|"SQL/TCP (LAN)"| PG
-    Backend -->|"AMQP (LAN)"| MQ
-    Gateway -->|"HTTP/REST (LAN)"| Primary
-    Gateway -->|"In-node / LAN"| Fallback
-    Gateway -->|"TCP/6379 (LAN)"| Redis
+    FW -.->|"CHẶN mọi kết nối ra ngoài"| Internet
+    Browser -->|"HTTPS :443 (TLS)"| Nginx
+    Nginx -->|"HTTP/REST :8000"| Backend
+    Backend -->|"HTTP/REST, streaming"| Gateway
+    Backend -->|"HTTP nội bộ"| Embed
+    Backend -->|"gRPC/HTTP :6333-6334"| Qdrant
+    Backend -->|"SQL/TCP :5432"| PG
+    Backend -.->|"AMQP :5672"| MQ
+    MQ -.->|"AMQP :5672"| STTWorker
+    STTWorker -->|"SQL/TCP :5432"| PG
+    Gateway -->|"HTTP/REST streaming (LAN)"| Primary
+    Gateway -.->|"HTTP nội bộ (khi Primary lỗi)"| Fallback
+    Gateway -->|"TCP :6379 (LAN)"| Redis
 ```
 
 **Giải thích đáp ứng ràng buộc PII (`TC02`/`BC03`):**
-Toàn bộ các nút triển khai (`App Server`, `GPU Server`, `Database Server`) và máy trạm người dùng đều nằm bên trong ranh giới `Hospital Intranet`. Không có bất kỳ kết nối outbound nào tới API đám mây (như OpenAI, Cloud Vector DB hay Cloud Embedding). Do đó, dữ liệu bệnh án, câu hỏi lâm sàng và vector nhúng 100% không rời khỏi mạng nội bộ bệnh viện.
+Kế thừa sơ đồ triển khai từ Lab 3, toàn bộ các nút (`Máy trạm bác sĩ`, `Application Server (Linux)`, `GPU Server`, `Database Server`) đều nằm bên trong `MẠNG NỘI BỘ BỆNH VIỆN` được bảo vệ bởi `Firewall (egress deny-all)`. Mọi kết nối ra `INTERNET` bị chặn hoàn toàn; `LLM Serving Gateway` chỉ định tuyến suy luận tới `Primary LLM Worker` (RTX 4090) hoặc `Fallback LLM Worker` (CPU) trong mạng LAN, đảm bảo 100% dữ liệu bệnh án và câu hỏi không rời khỏi bệnh viện.
 
 ---
 

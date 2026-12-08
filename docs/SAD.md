@@ -102,15 +102,15 @@ Chiến lược kiến trúc tổng thể của IMRS kết hợp 4 trụ cột t
 
 ## 5. Building Block View
 
-### Level 2 — Container Overview
+### Level 2 — Container & Static Structure Overview (Kế thừa Lab 2 & Lab 5)
 
-Các container chính trong ranh giới mạng nội bộ bệnh viện:
-- **`Web Application`** (SPA/Browser) & **`API Gateway`** (Nginx Reverse Proxy, TLS).
-- **`IMRS Backend`** (Python/FastAPI): chứa `WebUIController`, `SpeechInterface`, `RecordParser`, `AccessPolicy`, `PIIRedactor`, `QueryOrchestrator`, `RelationalDBConnector`, `VectorDBConnector`, và phân hệ đa tác nhân `CAAN` (`Execution Governor`, `OrchestratorAgent`, `SummaryAgent`, `DrugInteractionAgent`, `SchedulingAgent`, `DataAnalysisAgent`).
-- **`LLM Serving Gateway`** (Python/Asyncio): `RequestRouter`, `RateLimiter`, `ResponseCache`, `BatchScheduler`, `CircuitBreaker`, `MetricsExporter`.
-- **Tầng dữ liệu & hạ tầng:** `Primary LLM Worker` (vLLM / GPU RTX 4090), `Fallback LLM Worker` (CPU), `EmbeddingService`, `Qdrant`, `PostgreSQL`, `RabbitMQ`, `Redis`, `CodeExecutionTool Sandbox` (Docker).
+Các container và thành phần chính trong ranh giới mạng nội bộ bệnh viện:
+- **`Web Application` (`Webclient`)** & **`API Gateway`** (`Reverse Proxy`, `HTTPS :443` / `HTTP :8000`).
+- **`IMRS Backend`** (`Python/FastAPI`): kế thừa cấu trúc Layered View & MVC của Lab 2 gồm `WebUIController`, `SpeechInterface`, `QueryOrchestrator`, `RecordParser` (hiện thực `IRecordParser`, xử lý `PatientRecord`, `MedicalEntities`, `MedicalEntity`, `ParseStatus`), `PIIRedactor`, `RelationalDBConnector`, `VectorDBConnector`; bổ sung `AccessPolicy` (Lab 4) và phân hệ đa tác nhân `CAAN` (`Execution Governor`, `OrchestratorAgent`, `SummaryAgent`, `DrugInteractionAgent`, `SchedulingAgent`, `DataAnalysisAgent` - Lab 6).
+- **`LLM Serving Gateway`** (`Python/Asyncio`): `RequestRouter`, `RateLimiter`, `ResponseCache`, `BatchScheduler`, `CircuitBreaker`, `MetricsExporter`.
+- **Tầng dữ liệu & hạ tầng:** `Primary LLM Worker` (RTX 4090), `Fallback LLM Worker` (CPU), `TranscriptionWorker` (Python + Whisper STT), `Embedding Service`, `Qdrant` (`:6333-6334`), `PostgreSQL` (`:5432` - `Patient`, `MedicalRecord`, `AILog`), `Message Queue (RabbitMQ)` (`:5672`, kèm `Dead-Letter Queue (DLQ)`), `Redis` (`:6379`), `CodeExecutionTool Sandbox` (Docker).
 
-<!-- SV sửa: Thống nhất tên RecordParser, VectorDBConnector, QueryOrchestrator, PIIRedactor giữa Lab 2, Lab 4, Lab 5 và Lab 6. -->
+<!-- SV sửa: Thống nhất tên RecordParser (IRecordParser), VectorDBConnector, RelationalDBConnector, QueryOrchestrator, PIIRedactor, TranscriptionWorker và DLQ từ Lab 2–3 sang Lab 4–7. -->
 
 *(Mã nguồn C4-PlantUML Level 2 và Level 3 đầy đủ xem tại [LAB5_C4_SERVING.md](../lab5/LAB5_C4_SERVING.md)).*
 
@@ -119,7 +119,7 @@ Các container chính trong ranh giới mạng nội bộ bệnh viện:
 ## 6. Runtime View
 
 Các kịch bản runtime trọng yếu đã được mô hình hóa bằng Sequence Diagram:
-1. **Xử lý âm thanh bất đồng bộ (Lab 3):** `Webclient` → `APIGateway` (`202 Accepted`) → `RabbitMQ` → `TranscriptionWorker` → `PostgreSQL`.
+1. **Xử lý âm thanh bất đồng bộ (Lab 3):** `Webclient` → `API Gateway` (`202 Accepted`) → `Audio Queue (RabbitMQ)` → `TranscriptionWorker (Whisper STT)` → `PostgreSQL` (kèm nhánh `DLQ` khi hết lượt retry).
 2. **Truy vấn RAG có lọc quyền & trích dẫn (Lab 4):** `AccessPolicy` → `QueryOrchestrator` → `ResponseCache` → `EmbeddingService` → `VectorDBConnector (Qdrant Pre-filter)` → `PIIRedactor` → `PromptBuilder` → `LLM nội bộ` → `AuditLogger` (kèm nhánh `alt` khi không tìm thấy tài liệu).
 3. **Kịch bản lỗi Circuit Breaker (Lab 5):** `Primary LLM` timeout → `CircuitBreaker (Open)` → `Fallback LLM (degraded)` → `Half-Open Probe` → `Closed`.
 
@@ -127,10 +127,11 @@ Các kịch bản runtime trọng yếu đã được mô hình hóa bằng Sequ
 
 ## 7. Deployment View
 
-Toàn bộ hệ thống triển khai trên 3 nút máy chủ vật lý/ảo hóa nằm hoàn toàn trong **Hospital Intranet** (không có outbound Internet cho dữ liệu y tế):
-- **App Server (CPU Node):** `API Gateway`, `IMRS Backend`, `LLM Serving Gateway`, `Fallback LLM Worker`, `RabbitMQ`, `Docker Sandbox`.
-- **GPU Server (1x NVIDIA RTX 4090 – 24GB VRAM):** `Primary LLM Worker`, `EmbeddingService`.
-- **Database Server:** `PostgreSQL`, `Qdrant`, `Redis`.
+Kế thừa sơ đồ triển khai của Lab 3, toàn bộ hệ thống nằm trong **`MẠNG NỘI BỘ BỆNH VIỆN`** có **`Firewall (egress deny-all)`** chặn mọi kết nối ra `INTERNET`:
+- **`Máy trạm bác sĩ (PC trong bệnh viện)`:** `Web Browser (Webclient)`.
+- **`Application Server (Linux)`:** `API Gateway`, `IMRS Backend`, `LLM Serving Gateway`, `Fallback LLM Worker (CPU)`, `Message Queue (RabbitMQ)`, `CodeExecutionTool Sandbox` (Docker).
+- **`GPU Server (1 × NVIDIA RTX 4090 – 24GB VRAM)`:** `Primary LLM Worker`, `TranscriptionWorker (Whisper STT)`, `Embedding Service`.
+- **`Database Server`:** `PostgreSQL (:5432)`, `Qdrant (:6333-6334)`, `Redis (:6379)`.
 
 ---
 

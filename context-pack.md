@@ -31,7 +31,11 @@
 
 ## 4. Thành phần kiến trúc hiện có (Lab 2 & Lab 3)
 
-- **Presentation Layer:** `WebUIController`, `SpeechInterface` (giao tiếp qua `APIGateway` - Reverse Proxy).
-- **Business Logic Layer:** `RecordParser`, `PIIRedactor`, `QueryOrchestrator`, `TranscriptionWorker` (Python + Whisper STT).
-- **Persistence Layer:** `RelationalDBConnector`, `VectorDBConnector`.
-- **Database & Broker Layer:** `PostgreSQL` (chứa `Patient`, `MedicalRecord`, `AILog`), `Qdrant` (Vector DB), `MessageQueue` (`RabbitMQ` — xử lý bất đồng bộ qua AMQP).
+- **Kiến trúc tĩnh (Lab 2 — Layered View & MVC Model):**
+  - *Presentation Layer / View & Controller:* `WebUIController` (Controller), `SpeechInterface` (View), `QueryOrchestrator` (Controller).
+  - *Business Logic Layer / Model:* `RecordParser` (hiện thực `IRecordParser`, xử lý `PatientRecord`, `MedicalEntities`, `MedicalEntity`, `ParseStatus`), `PIIRedactor`.
+  - *Persistence Layer / Model:* `RelationalDBConnector`, `VectorDBConnector`.
+  - *Database Layer / Model:* `PostgreSQL` (chứa `Patient`, `MedicalRecord`, `AILog`), `Qdrant`.
+- **Kiến trúc động & Triển khai (Lab 3 — C&C View, Sequence & Deployment):**
+  - `Webclient (Browser)` (`HTTPS :443`) → `APIGateway (Reverse Proxy)` (`HTTP/REST :8000`) → `IMRS Backend (REST service)` (`AMQP :5672`) → `MessageQueue (RabbitMQ)` + `Dead-Letter Queue (DLQ)` → `TranscriptionWorker (Python + Whisper STT)` (`SQL/TCP :5432`) → `PostgreSQL`.
+  - Hạ tầng triển khai nội bộ (`MẠNG NỘI BỘ BỆNH VIỆN` có `Firewall egress deny-all`): `Máy trạm bác sĩ`, `Application Server (Linux)`, `GPU Server (1 × NVIDIA RTX 4090 – 24GB VRAM)`, `Database Server` (`PostgreSQL :5432`, `Qdrant :6333-6334`).
