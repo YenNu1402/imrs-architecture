@@ -23,100 +23,85 @@
 
 ---
 
-## Nhiệm vụ 2: Bộ sơ đồ C4 (C4-PlantUML) và rà soát lỗi AI
+## Nhiệm vụ 2: Bộ sơ đồ C4 và rà soát lỗi AI
 
-### Level 1 — System Context Diagram
+*(Các sơ đồ dưới đây hiển thị trực tiếp bằng Mermaid trên GitHub/Markdown; mã nguồn C4-PlantUML tương ứng để kết xuất trên PlantUML/kroki.io được đặt tại phần **Phụ lục** cuối tài liệu).*
 
-```plantuml
-@startuml
-!include <C4/C4_Context>
-title IMRS - System Context Diagram (C4 Level 1)
+### Hình 1: Level 1 — System Context Diagram
 
-Person(doctor, "Bác sĩ", "Tải lên bệnh án, tra cứu phác đồ điều trị và xem tóm tắt bệnh án")
-Person(patient, "Bệnh nhân", "Tra cứu tài liệu hướng dẫn chăm sóc sức khỏe thuộc phạm vi cho phép")
+```mermaid
+flowchart LR
+    Doctor(["Bác sĩ<br/>[Person]<br/>Tải bệnh án, tra cứu phác đồ, xem tóm tắt"])
+    Patient(["Bệnh nhân<br/>[Person]<br/>Tra cứu hướng dẫn chăm sóc sức khỏe"])
 
-System(imrs, "Intelligent Medical Record System (IMRS)", "Hệ thống bệnh án thông minh tích hợp NER, RAG tra cứu phác đồ và LLM tóm tắt bệnh án")
-System_Ext(his, "Hệ thống HIS Bệnh viện", "Hệ thống quản lý thông tin bệnh viện nội bộ cung cấp danh mục bệnh nhân và lịch khám")
+    IMRS["Intelligent Medical Record System (IMRS)<br/>[Software System]<br/>Bệnh án thông minh tích hợp NER, RAG & LLM"]
+    HIS["Hệ thống HIS Bệnh viện<br/>[External System]<br/>Quản lý danh mục bệnh nhân và lịch khám nội bộ"]
 
-Rel(doctor, imrs, "Tải bệnh án, đặt câu hỏi phác đồ, xem tóm tắt", "HTTPS")
-Rel(patient, imrs, "Tra cứu hướng dẫn dành cho bệnh nhân", "HTTPS")
-Rel(imrs, his, "Đồng bộ thông tin hành chính / lịch hẹn nội bộ", "HL7/REST (LAN)")
-
-SHOW_LEGEND()
-@enduml
+    Doctor -->|"Tải bệnh án, hỏi phác đồ, xem tóm tắt<br/>[HTTPS]"| IMRS
+    Patient -->|"Tra cứu hướng dẫn dành cho bệnh nhân<br/>[HTTPS]"| IMRS
+    IMRS <-->|"Đồng bộ thông tin hành chính / lịch hẹn<br/>[HL7/REST (LAN)]"| HIS
 ```
 
-### Level 2 — Container Diagram
+### Hình 2: Level 2 — Container Diagram
 
-```plantuml
-@startuml
-!include <C4/C4_Container>
-title IMRS - Container Diagram (C4 Level 2)
+```mermaid
+flowchart TB
+    Doctor(["Bác sĩ<br/>[Person]"])
+    Patient(["Bệnh nhân<br/>[Person]"])
 
-Person(doctor, "Bác sĩ", "Người dùng chuyên môn")
-Person(patient, "Bệnh nhân", "Người dùng hướng dẫn")
+    subgraph IMRS["IMRS (Mạng nội bộ bệnh viện)"]
+        WebApp["Web Application<br/>[Container: SPA / Browser]<br/>Giao diện chat tra cứu phác đồ & tải hồ sơ"]
+        APIGW["API Gateway<br/>[Container: Nginx / Reverse Proxy]<br/>Định tuyến HTTPS, TLS, xác thực phiên"]
+        Backend["IMRS Backend<br/>[Container: Python / FastAPI]<br/>RecordParser, AccessPolicy, PIIRedactor, QueryOrchestrator"]
+        LLMGW["LLM Serving Gateway<br/>[Container: Python / Asyncio]<br/>Điều phối suy luận, dynamic batching, cache, circuit breaker"]
+        VDB[("Vector Store<br/>[Container: Qdrant]<br/>Vector nhúng & metadata allowed_role 5.000 PDF")]
+        PG[("Relational Database<br/>[Container: PostgreSQL]<br/>Patient, MedicalRecord, AILog")]
+        MQ[["Message Queue<br/>[Container: RabbitMQ]<br/>Hàng đợi bất đồng bộ STT & nạp PDF"]]
+        Redis[("Cache Store<br/>[Container: Redis]<br/>Bộ nhớ đệm phản hồi LLM theo vai trò")]
+    end
 
-System_Boundary(imrs, "IMRS (Mạng nội bộ bệnh viện)") {
-    Container(webapp, "Web Application", "SPA / Browser", "Giao diện chat tra cứu phác đồ và tải hồ sơ")
-    Container(apigw, "API Gateway", "Nginx / Reverse Proxy", "Định tuyến HTTPS, TLS termination, xác thực phiên")
-    Container(backend, "IMRS Backend", "Python / FastAPI", "Chứa RecordParser, AccessPolicy, PIIRedactor, QueryOrchestrator")
-    Container(llmgw, "LLM Serving Gateway", "Python / Asyncio", "Điều phối suy luận LLM, gom lô động, cache và circuit breaker")
-    Container(vdb, "Vector Store", "Qdrant", "Lưu vector nhúng và metadata allowed_role của 5.000 PDF")
-    Container(pg, "Relational Database", "PostgreSQL", "Lưu Patient, MedicalRecord và AILog")
-    Container(mq, "Message Queue", "RabbitMQ", "Hàng đợi xử lý bất đồng bộ tệp âm thanh STT và nạp PDF")
-    Container(redis, "Cache Store", "Redis", "Lưu bộ nhớ đệm phản hồi LLM theo vai trò")
-}
-
-Rel(doctor, webapp, "Sử dụng", "HTTPS")
-Rel(patient, webapp, "Sử dụng", "HTTPS")
-Rel(webapp, apigw, "Gửi yêu cầu API & nhận stream", "HTTPS/REST, SSE")
-Rel(apigw, backend, "Chuyển tiếp yêu cầu đã xác thực", "HTTP/REST")
-Rel(backend, vdb, "Tìm kiếm vector có pre-filter", "gRPC")
-Rel(backend, pg, "Đọc/ghi bệnh án và AILog", "SQL/TCP")
-Rel(backend, mq, "Đẩy tác vụ xử lý nền", "AMQP")
-Rel(backend, llmgw, "Gửi prompt đã ẩn danh PII", "HTTP/REST, streaming")
-Rel(llmgw, redis, "Đọc/ghi cache câu trả lời", "Redis Protocol")
-
-SHOW_LEGEND()
-@enduml
+    Doctor -->|"Sử dụng [HTTPS]"| WebApp
+    Patient -->|"Sử dụng [HTTPS]"| WebApp
+    WebApp -->|"Gửi yêu cầu API & nhận stream [HTTPS/REST, SSE]"| APIGW
+    APIGW -->|"Chuyển tiếp yêu cầu đã xác thực [HTTP/REST]"| Backend
+    Backend -->|"Tìm kiếm vector có pre-filter [gRPC]"| VDB
+    Backend -->|"Đọc/ghi bệnh án và AILog [SQL/TCP]"| PG
+    Backend -->|"Đẩy tác vụ xử lý nền [AMQP]"| MQ
+    Backend -->|"Gửi prompt đã ẩn danh PII [HTTP/REST, streaming]"| LLMGW
+    LLMGW -->|"Đọc/ghi cache câu trả lời [Redis Protocol]"| Redis
 ```
 
-### Level 3 — Component Diagram (`LLM Serving Gateway`)
+### Hình 3: Level 3 — Component Diagram (`LLM Serving Gateway`)
 
-```plantuml
-@startuml
-!include <C4/C4_Component>
-title LLM Serving Gateway - Component View (C4 Level 3)
+```mermaid
+flowchart LR
+    Backend["IMRS Backend<br/>[Container: Python/FastAPI]"]
+    Redis[("Redis<br/>[ContainerDb]")]
+    Prom["Prometheus<br/>[External Monitoring]"]
 
-Container(backend, "IMRS Backend", "Python/FastAPI", "Điều phối nghiệp vụ, AccessPolicy, PIIRedactor và truy vấn RAG")
-ContainerDb(redis, "Redis", "In-memory Store", "Kho lưu trữ ResponseCache")
-Container(primary, "Primary LLM Worker", "vLLM / GPU RTX 4090", "Mô hình LLM chính chạy trên GPU nội bộ")
-Container(fallback, "Fallback LLM Worker", "llama.cpp / CPU", "Mô hình nhỏ dự phòng khi LLM chính lỗi")
-Container_Ext(prom, "Prometheus", "Monitoring", "Thu thập chỉ số hiệu năng và trạng thái Circuit Breaker")
+    subgraph GW["LLM Serving Gateway [Container Boundary]"]
+        Router["RequestRouter<br/>[Component: Python]<br/>Định tuyến theo loại tác vụ"]
+        Limiter["RateLimiter<br/>[Component: Token bucket]<br/>Giới hạn tần suất người dùng"]
+        Cache["ResponseCache<br/>[Component: Python + Redis]<br/>Trả lời câu hỏi trùng lặp"]
+        Batcher["BatchScheduler<br/>[Component: asyncio queue]<br/>Gom lô BATCH_SIZE=4 / MAX_WAIT=50ms"]
+        Breaker["CircuitBreaker<br/>[Component: Python]<br/>Theo dõi lỗi, Open/Half-Open/Closed"]
+        Metrics["MetricsExporter<br/>[Component: Prometheus client]<br/>Xuất TTFT, queue depth, fallback rate"]
+    end
 
-Container_Boundary(gw, "LLM Serving Gateway") {
-    Component(router, "RequestRouter", "Python", "Định tuyến yêu cầu theo loại tác vụ (RAG QA / Tóm tắt)")
-    Component(limiter, "RateLimiter", "Token bucket", "Giới hạn tần suất theo người dùng (Bound Queue Sizes)")
-    Component(cache, "ResponseCache", "Python + Redis client", "Trả lời lại câu hỏi trùng lặp theo vai trò")
-    Component(batcher, "BatchScheduler", "asyncio queue", "Gom lô động theo BATCH_SIZE=4 / MAX_WAIT=50ms")
-    Component(breaker, "CircuitBreaker", "Python", "Theo dõi lỗi, chuyển trạng thái Open/Half-Open/Closed")
-    Component(metrics, "MetricsExporter", "Prometheus client", "Xuất TTFT, queue depth, fallback rate")
-}
+    Primary["Primary LLM Worker<br/>[Container: vLLM / GPU RTX 4090]"]
+    Fallback["Fallback LLM Worker<br/>[Container: llama.cpp / CPU]"]
 
-Rel(backend, router, "Gửi yêu cầu suy luận", "HTTP/REST, streaming")
-Rel(router, limiter, "Kiểm tra hạn mức tần suất", "In-process call")
-Rel(limiter, cache, "Chuyển yêu cầu hợp lệ", "In-process call")
-Rel(cache, redis, "Tra cứu / lưu phản hồi", "TCP/6379")
-Rel(cache, batcher, "Đẩy yêu cầu khi Cache Miss", "Async queue")
-Rel(batcher, breaker, "Gửi lô yêu cầu suy luận", "In-process call")
-Rel(breaker, primary, "Gọi mô hình chính (Closed/Half-Open)", "HTTP/REST (LAN)")
-Rel(breaker, fallback, "Chuyển hướng khi Open (Degraded)", "HTTP/REST (LAN)")
-Rel(breaker, metrics, "Cập nhật sự kiện lỗi & fallback", "In-process call")
-Rel(batcher, metrics, "Cập nhật kích thước lô & thời gian chờ", "In-process call")
-Rel(prom, metrics, "Thu thập metrics định kỳ", "HTTP /metrics")
-
-SHOW_LEGEND()
-@enduml
+    Backend -->|"Gửi yêu cầu suy luận [HTTP/REST, streaming]"| Router
+    Router -->|"Kiểm tra hạn mức [In-process]"| Limiter
+    Limiter -->|"Chuyển yêu cầu hợp lệ [In-process]"| Cache
+    Cache <-->|"Tra cứu / lưu phản hồi [TCP/6379]"| Redis
+    Cache -->|"Đẩy yêu cầu khi Cache Miss [Async queue]"| Batcher
+    Batcher -->|"Gửi lô suy luận [In-process]"| Breaker
+    Breaker -->|"Gọi mô hình chính (Closed/Half-Open) [HTTP/REST LAN]"| Primary
+    Breaker -.->|"Chuyển hướng khi Open (Degraded) [HTTP/REST LAN]"| Fallback
+    Breaker -.->|"Cập nhật lỗi & fallback [In-process]"| Metrics
+    Batcher -.->|"Cập nhật lô & thời gian chờ [In-process]"| Metrics
+    Prom -->|"Thu thập metrics [HTTP /metrics]"| Metrics
 ```
 
 ### Bảng rà soát sơ đồ C4 do AI sinh
@@ -134,7 +119,9 @@ SHOW_LEGEND()
 
 ## Nhiệm vụ 3: Sequence Diagram kịch bản lỗi và Deployment View
 
-### 1. Sequence Diagram kịch bản lỗi (Circuit Breaker: Closed → Open → Fallback → Half-Open → Closed)
+*(Mã nguồn PlantUML tương ứng cho **Hình 4** và **Hình 5** được đặt tại **Phụ lục D** và **Phụ lục E** ở cuối tài liệu).*
+
+### Hình 4: Sequence Diagram kịch bản lỗi (Circuit Breaker: Closed → Open → Fallback → Half-Open → Closed)
 
 ```mermaid
 sequenceDiagram
@@ -171,7 +158,7 @@ sequenceDiagram
     Router-->>Doc: Hiển thị câu trả lời đầy đủ
 ```
 
-### 2. Deployment View (Triển khai mạng nội bộ bệnh viện — kế thừa và mở rộng từ Lab 3)
+### Hình 5: Deployment View (Triển khai mạng nội bộ bệnh viện — kế thừa và mở rộng từ Lab 3)
 
 ```mermaid
 flowchart TB
@@ -258,3 +245,237 @@ Tệp bảng tính có công thức Excel: **[capacity_estimation.xlsx](./capaci
 ### 4. Mở rộng tùy chọn: Mô phỏng `asyncio` trên Python
 
 Xem mã nguồn mô phỏng: **[batching_sim.py](./batching_sim.py)** (so sánh độ trễ trung bình khi thay đổi kích thước lô `1, 4, 8` bằng thư viện chuẩn `asyncio`).
+
+---
+
+## Phụ lục: Mã nguồn C4-PlantUML tương ứng từng hình
+
+> Bạn có thể dán từng đoạn mã dưới đây vào máy chủ PlantUML trực tuyến hoặc `kroki.io` để kết xuất ảnh PNG/SVG chuẩn C4-PlantUML.
+
+### Phụ lục A — Mã PlantUML tạo **Hình 1 (C4 Level 1 — System Context Diagram)**
+
+```plantuml
+@startuml
+!include <C4/C4_Context>
+title IMRS - System Context Diagram (C4 Level 1)
+
+Person(doctor, "Bác sĩ", "Tải lên bệnh án, tra cứu phác đồ điều trị và xem tóm tắt bệnh án")
+Person(patient, "Bệnh nhân", "Tra cứu tài liệu hướng dẫn chăm sóc sức khỏe thuộc phạm vi cho phép")
+
+System(imrs, "Intelligent Medical Record System (IMRS)", "Hệ thống bệnh án thông minh tích hợp NER, RAG tra cứu phác đồ và LLM tóm tắt bệnh án")
+System_Ext(his, "Hệ thống HIS Bệnh viện", "Hệ thống quản lý thông tin bệnh viện nội bộ cung cấp danh mục bệnh nhân và lịch khám")
+
+Rel(doctor, imrs, "Tải bệnh án, đặt câu hỏi phác đồ, xem tóm tắt", "HTTPS")
+Rel(patient, imrs, "Tra cứu hướng dẫn dành cho bệnh nhân", "HTTPS")
+Rel(imrs, his, "Đồng bộ thông tin hành chính / lịch hẹn nội bộ", "HL7/REST (LAN)")
+
+SHOW_LEGEND()
+@enduml
+```
+
+### Phụ lục B — Mã PlantUML tạo **Hình 2 (C4 Level 2 — Container Diagram)**
+
+```plantuml
+@startuml
+!include <C4/C4_Container>
+title IMRS - Container Diagram (C4 Level 2)
+
+Person(doctor, "Bác sĩ", "Người dùng chuyên môn")
+Person(patient, "Bệnh nhân", "Người dùng hướng dẫn")
+
+System_Boundary(imrs, "IMRS (Mạng nội bộ bệnh viện)") {
+    Container(webapp, "Web Application", "SPA / Browser", "Giao diện chat tra cứu phác đồ và tải hồ sơ")
+    Container(apigw, "API Gateway", "Nginx / Reverse Proxy", "Định tuyến HTTPS, TLS termination, xác thực phiên")
+    Container(backend, "IMRS Backend", "Python / FastAPI", "Chứa RecordParser, AccessPolicy, PIIRedactor, QueryOrchestrator")
+    Container(llmgw, "LLM Serving Gateway", "Python / Asyncio", "Điều phối suy luận LLM, gom lô động, cache và circuit breaker")
+    Container(vdb, "Vector Store", "Qdrant", "Lưu vector nhúng và metadata allowed_role của 5.000 PDF")
+    Container(pg, "Relational Database", "PostgreSQL", "Lưu Patient, MedicalRecord và AILog")
+    Container(mq, "Message Queue", "RabbitMQ", "Hàng đợi xử lý bất đồng bộ tệp âm thanh STT và nạp PDF")
+    Container(redis, "Cache Store", "Redis", "Lưu bộ nhớ đệm phản hồi LLM theo vai trò")
+}
+
+Rel(doctor, webapp, "Sử dụng", "HTTPS")
+Rel(patient, webapp, "Sử dụng", "HTTPS")
+Rel(webapp, apigw, "Gửi yêu cầu API & nhận stream", "HTTPS/REST, SSE")
+Rel(apigw, backend, "Chuyển tiếp yêu cầu đã xác thực", "HTTP/REST")
+Rel(backend, vdb, "Tìm kiếm vector có pre-filter", "gRPC")
+Rel(backend, pg, "Đọc/ghi bệnh án và AILog", "SQL/TCP")
+Rel(backend, mq, "Đẩy tác vụ xử lý nền", "AMQP")
+Rel(backend, llmgw, "Gửi prompt đã ẩn danh PII", "HTTP/REST, streaming")
+Rel(llmgw, redis, "Đọc/ghi cache câu trả lời", "Redis Protocol")
+
+SHOW_LEGEND()
+@enduml
+```
+
+### Phụ lục C — Mã PlantUML tạo **Hình 3 (C4 Level 3 — Component Diagram của `LLM Serving Gateway`)**
+
+```plantuml
+@startuml
+!include <C4/C4_Component>
+title LLM Serving Gateway - Component View (C4 Level 3)
+
+Container(backend, "IMRS Backend", "Python/FastAPI", "Điều phối nghiệp vụ, AccessPolicy, PIIRedactor và truy vấn RAG")
+ContainerDb(redis, "Redis", "In-memory Store", "Kho lưu trữ ResponseCache")
+Container(primary, "Primary LLM Worker", "vLLM / GPU RTX 4090", "Mô hình LLM chính chạy trên GPU nội bộ")
+Container(fallback, "Fallback LLM Worker", "llama.cpp / CPU", "Mô hình nhỏ dự phòng khi LLM chính lỗi")
+Container_Ext(prom, "Prometheus", "Monitoring", "Thu thập chỉ số hiệu năng và trạng thái Circuit Breaker")
+
+Container_Boundary(gw, "LLM Serving Gateway") {
+    Component(router, "RequestRouter", "Python", "Định tuyến yêu cầu theo loại tác vụ (RAG QA / Tóm tắt)")
+    Component(limiter, "RateLimiter", "Token bucket", "Giới hạn tần suất theo người dùng (Bound Queue Sizes)")
+    Component(cache, "ResponseCache", "Python + Redis client", "Trả lời lại câu hỏi trùng lặp theo vai trò")
+    Component(batcher, "BatchScheduler", "asyncio queue", "Gom lô động theo BATCH_SIZE=4 / MAX_WAIT=50ms")
+    Component(breaker, "CircuitBreaker", "Python", "Theo dõi lỗi, chuyển trạng thái Open/Half-Open/Closed")
+    Component(metrics, "MetricsExporter", "Prometheus client", "Xuất TTFT, queue depth, fallback rate")
+}
+
+Rel(backend, router, "Gửi yêu cầu suy luận", "HTTP/REST, streaming")
+Rel(router, limiter, "Kiểm tra hạn mức tần suất", "In-process call")
+Rel(limiter, cache, "Chuyển yêu cầu hợp lệ", "In-process call")
+Rel(cache, redis, "Tra cứu / lưu phản hồi", "TCP/6379")
+Rel(cache, batcher, "Đẩy yêu cầu khi Cache Miss", "Async queue")
+Rel(batcher, breaker, "Gửi lô yêu cầu suy luận", "In-process call")
+Rel(breaker, primary, "Gọi mô hình chính (Closed/Half-Open)", "HTTP/REST (LAN)")
+Rel(breaker, fallback, "Chuyển hướng khi Open (Degraded)", "HTTP/REST (LAN)")
+Rel(breaker, metrics, "Cập nhật sự kiện lỗi & fallback", "In-process call")
+Rel(batcher, metrics, "Cập nhật kích thước lô & thời gian chờ", "In-process call")
+Rel(prom, metrics, "Thu thập metrics định kỳ", "HTTP /metrics")
+
+SHOW_LEGEND()
+@enduml
+```
+
+### Phụ lục D — Mã PlantUML tạo **Hình 4 (Sequence Diagram kịch bản lỗi Circuit Breaker)**
+
+```plantuml
+@startuml
+title IMRS - Circuit Breaker Failover Sequence (Closed -> Open -> Half-Open -> Closed)
+autonumber
+skinparam shadowing false
+skinparam responseMessageBelowArrow true
+
+actor "Bác sĩ" as Doc
+control "RequestRouter" as Router
+control "CircuitBreaker" as CB
+participant "Primary LLM\n(RTX 4090)" as Primary
+participant "Fallback LLM\n(CPU)" as Fallback
+
+== Trạng thái CLOSED: Lỗi liên tiếp vượt ngưỡng ==
+note over CB : Trạng thái ban đầu: CLOSED
+Doc -> Router : Gửi câu hỏi tra cứu phác đồ
+activate Router
+Router -> CB : Chuyển yêu cầu suy luận
+activate CB
+
+loop Vượt ngưỡng lỗi liên tiếp (timeout > 3s)
+  CB -> Primary : HTTP/REST: Gọi LLM chính
+  activate Primary
+  Primary --x CB : Timeout / Connection Refused
+  deactivate Primary
+end
+
+note over CB : Vượt ngưỡng lỗi -> Chuyển sang trạng thái OPEN
+
+== Trạng thái OPEN: Chuyển hướng sang Fallback Worker ==
+Doc -> Router : Bác sĩ khác gửi câu hỏi mới
+Router -> CB : Chuyển yêu cầu suy luận
+CB -> Fallback : Chuyển hướng ngay (không gọi Primary)
+activate Fallback
+Fallback --> CB : Trả lời từ mô hình nhỏ
+deactivate Fallback
+CB --> Router : Phản hồi kèm cờ status="degraded"
+Router --> Doc : Hiển thị câu trả lời + cảnh báo\n"Hệ thống quá tải, đang dùng mô hình dự phòng"
+
+== Trạng thái HALF-OPEN -> CLOSED: Thử nghiệm phục hồi ==
+note over CB : Hết thời gian chờ Open (cool-down) -> Chuyển sang HALF-OPEN
+Doc -> Router : Yêu cầu thử nghiệm tiếp theo
+Router -> CB : Chuyển yêu cầu suy luận
+CB -> Primary : HTTP/REST: Thử lại 1 yêu cầu (Probe)
+activate Primary
+Primary --> CB : Phản hồi thành công (200 OK)
+deactivate Primary
+
+note over CB : Probe thành công -> Khôi phục trạng thái CLOSED
+CB --> Router : Phản hồi chuẩn (status="normal")
+deactivate CB
+Router --> Doc : Hiển thị câu trả lời đầy đủ
+deactivate Router
+
+legend bottom
+  |= Thành phần / ký hiệu |= Ý nghĩa |
+  | ──▶ nét liền | Lời gọi đồng bộ (request / probe) |
+  | - - ▶ nét đứt | Thông điệp trả về (response) |
+  | --x | Lỗi timeout / mất kết nối |
+  | CLOSED / OPEN / HALF-OPEN | Ba trạng thái của CircuitBreaker |
+endlegend
+@enduml
+```
+
+### Phụ lục E — Mã PlantUML tạo **Hình 5 (Deployment View mạng nội bộ bệnh viện)**
+
+```plantuml
+@startuml
+title Deployment Diagram (Lab 5): IMRS On-Premise & LLM Serving Gateway\n(Mạng nội bộ bệnh viện - không có đường ra Internet cho dữ liệu)
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 12
+skinparam ArrowFontSize 11
+skinparam nodesep 25
+skinparam ranksep 50
+
+cloud "INTERNET\n(không được phép gửi dữ liệu y tế ra ngoài)" as Internet #FFCDD2
+
+rectangle "MẠNG NỘI BỘ BỆNH VIỆN\n(PII không rời khỏi vùng này)" as LAN #FAFAFA {
+  node "Máy trạm bác sĩ\n(PC trong bệnh viện)" as WS #E3F2FD {
+    artifact "Web Browser\n<<Webclient>>" as Browser #BBDEFB
+  }
+
+  node "Firewall\n(egress deny-all)" as FW #FFEBEE
+
+  node "Application Server\n(Linux)" as AppSrv #E8F5E9 {
+    artifact "API Gateway\n<<Reverse Proxy>>" as GW #C8E6C9
+    artifact "IMRS Backend\n<<Python / FastAPI>>\nWebUIController, SpeechInterface\nQueryOrchestrator, RecordParser\nAccessPolicy, PIIRedactor\nRelationalDBConnector, VectorDBConnector" as Backend #C8E6C9
+    artifact "LLM Serving Gateway\n<<Python / Asyncio>>\nRequestRouter, RateLimiter, ResponseCache\nBatchScheduler, CircuitBreaker, MetricsExporter" as LLMGW #C8E6C9
+    queue "Message Queue\n<<RabbitMQ>>" as MQ #FFE0B2
+    artifact "Fallback LLM Worker\n<<mô hình nhỏ dự phòng – CPU>>" as FallbackLLM #C8E6C9
+  }
+
+  node "GPU Server\n(1 × NVIDIA RTX 4090 – 24GB VRAM)" as GPUSrv #FFF8E1 {
+    artifact "Primary LLM Worker\n<<mô hình chính>>" as PrimaryLLM #FFECB3
+    artifact "TranscriptionWorker\n<<Python + Whisper STT>>" as STTWorker #FFECB3
+    artifact "Embedding Service\n<<mô hình mã nguồn mở>>" as Embed #FFECB3
+  }
+
+  node "Database Server" as DBSrv #F3E5F5 {
+    database "PostgreSQL" as PG #E1BEE7
+    database "Qdrant\n<<Vector DB>>" as QD #E1BEE7
+    database "Redis\n<<ResponseCache>>" as Redis #E1BEE7
+  }
+}
+
+Browser -[#1565C0,bold]down-> GW : (L1) HTTPS :443 (TLS)
+GW -[#1565C0,bold]right-> Backend : (L2) HTTP/REST :8000
+Backend -[#E65100,bold,dashed]down-> MQ : (L3) AMQP :5672
+MQ -[#E65100,bold,dashed]-> STTWorker : (L4) AMQP :5672
+STTWorker -[#6A1B9A,bold]-> PG : (L5) SQL/TCP :5432
+Backend -[#6A1B9A,bold]-> PG : (L6) SQL/TCP :5432
+Backend -[#6A1B9A,bold]-> QD : (L7) gRPC/HTTP :6333-6334
+Backend -[#2E7D32,bold]-> Embed : (L8) HTTP nội bộ
+Backend -[#2E7D32,bold]-> LLMGW : (L9) HTTP/REST, streaming
+LLMGW -[#2E7D32,bold]-> PrimaryLLM : (L10) HTTP/REST streaming (LAN)
+LLMGW -[#F9A825,bold,dashed]left-> FallbackLLM : (L11) HTTP nội bộ (khi Primary lỗi)
+LLMGW -[#6A1B9A,bold]-> Redis : (L12) TCP :6379
+FW -[#C62828,bold,dashed]down-> Internet : (X) CHẶN mọi kết nối ra ngoài
+
+legend bottom
+  |= Thành phần / màu |= Ý nghĩa |
+  |<#E3F2FD> Máy trạm bác sĩ | Trình duyệt Webclient |
+  |<#FFEBEE> Firewall | Chặn toàn bộ kết nối ra Internet (thỏa PII TC02/BC03) |
+  |<#E8F5E9> Application Server | API Gateway, IMRS Backend, LLM Serving Gateway, RabbitMQ, Fallback LLM |
+  |<#FFF8E1> GPU Server | 1 GPU RTX 4090: Primary LLM, Whisper STT, Embedding |
+  |<#F3E5F5> Database Server | PostgreSQL (:5432), Qdrant (:6333-6334), Redis (:6379) |
+endlegend
+@enduml
+```
